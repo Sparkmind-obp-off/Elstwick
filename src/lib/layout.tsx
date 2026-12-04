@@ -1,50 +1,112 @@
 import type { Child } from 'hono/jsx'
 import { raw } from 'hono/html'
-import { NAV, SITE } from '../content/site'
+import { SITE } from '../content/site'
+import { HTML_LANG, LANGS, OG_LOCALE, localePath, t, type Lang, type Rich } from '../i18n'
+
+export const ASSET_VERSION = '7'
 
 export type PageMeta = {
-  /** Path of the page, e.g. "/about". Used for canonical URL and active nav state. */
+  lang: Lang
+  /** Logical (language-neutral) path, e.g. "/about". */
   path: string
   title?: string
   description?: string
-  /** Set for error pages and utility pages that should not be indexed. */
   noindex?: boolean
-  /** Extra <head> content (e.g. Turnstile loader on the contact page). */
   head?: Child
-  /** Optional JSON-LD object (only factual data). */
   jsonLd?: Record<string, unknown>
 }
 
-const Wordmark = ({ id }: { id?: string }) => (
-  <a class="wordmark" href="/" id={id} aria-label="ELSTWICK GROUP — home">
+/** Renders `a <em>em</em> b`. */
+export const R = ({ r }: { r: Rich }) => (
+  <>
+    {r.a}
+    <em>{r.em}</em>
+    {r.b}
+  </>
+)
+
+/** Language-aware href helper. */
+export const href = (lang: Lang, path: string) => localePath(lang, path)
+
+const Wordmark = ({ lang, id }: { lang: Lang; id?: string }) => (
+  <a class="wordmark" href={href(lang, '/')} id={id}>
     <span class="wordmark-mark" aria-hidden="true">
       E
     </span>
-    <span class="wordmark-text" aria-hidden="true">
-      ELSTWICK<small>GROUP</small>
+    <span class="wordmark-text">
+      ELSTWICK<small> GROUP</small>
     </span>
+    <span class="visually-hidden">{t(lang).common.homeLabel.replace('ELSTWICK GROUP', '')}</span>
   </a>
 )
 
+const LangSwitch = ({ lang, path, id }: { lang: Lang; path: string; id?: string }) => {
+  const d = t(lang)
+  return (
+    <nav class="lang-switch" aria-label={d.common.langSwitch} id={id}>
+      <ul>
+        {LANGS.map((l) => (
+          <li>
+            {l === lang ? (
+              <span class="lang-switch-current" aria-current="true" lang={HTML_LANG[l]}>
+                <span aria-hidden="true">{l.toUpperCase()}</span>
+                <span class="visually-hidden">{t(l).langName}</span>
+              </span>
+            ) : (
+              <a
+                href={`/lang/${l}?next=${encodeURIComponent(localePath(l, path))}`}
+                lang={HTML_LANG[l]}
+                hreflang={HTML_LANG[l]}
+                rel="nofollow"
+                title={d.common.switchTo}
+              >
+                <span aria-hidden="true">{l.toUpperCase()}</span>
+                <span class="visually-hidden">{d.common.switchTo}</span>
+              </a>
+            )}
+          </li>
+        ))}
+      </ul>
+    </nav>
+  )
+}
+
 export const Layout = ({ meta, children }: { meta: PageMeta; children: Child }) => {
-  const title = meta.title ? `${meta.title} | ${SITE.name}` : SITE.defaultTitle
-  const description = meta.description ?? SITE.defaultDescription
-  const canonical = `${SITE.canonicalOrigin}${meta.path === '/' ? '/' : meta.path}`
-  const ogImage = `${SITE.canonicalOrigin}/static/og-image.png`
-  const isActive = (href: string) => meta.path === href || meta.path.startsWith(`${href}/`)
+  const { lang, path } = meta
+  const d = t(lang)
+  const title = meta.title ? `${meta.title} | ${SITE.name}` : d.meta.defaultTitle
+  const description = meta.description ?? d.meta.defaultDescription
+  const url = (l: Lang) => `${SITE.canonicalOrigin}${localePath(l, path)}`
+  const canonical = url(lang)
+  const ogImage = `${SITE.canonicalOrigin}/static/og-image-${lang}.png`
+  const isActive = (p: string) => path === p || path.startsWith(`${p}/`)
+  const nav = [
+    { p: '/about', label: d.nav.about },
+    { p: '/approach', label: d.nav.approach },
+    { p: '/portfolio', label: d.nav.portfolio }
+  ]
 
   return (
     <>
       {raw('<!doctype html>')}
-      <html lang="en">
+      <html lang={HTML_LANG[lang]}>
         <head>
           <meta charset="utf-8" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
           <title>{title}</title>
           <meta name="description" content={description} />
-          {meta.noindex ? <meta name="robots" content="noindex, follow" /> : <link rel="canonical" href={canonical} />}
+          {meta.noindex ? (
+            <meta name="robots" content="noindex, follow" />
+          ) : (
+            <>
+              <link rel="canonical" href={canonical} />
+              {LANGS.map((l) => (
+                <link rel="alternate" hreflang={HTML_LANG[l]} href={url(l)} />
+              ))}
+              <link rel="alternate" hreflang="x-default" href={url('id')} />
+            </>
+          )}
           <meta name="theme-color" content="#0f1712" />
-          <meta name="color-scheme" content="light dark" />
 
           <meta property="og:type" content="website" />
           <meta property="og:site_name" content={SITE.name} />
@@ -54,8 +116,9 @@ export const Layout = ({ meta, children }: { meta: PageMeta; children: Child }) 
           <meta property="og:image" content={ogImage} />
           <meta property="og:image:width" content="1200" />
           <meta property="og:image:height" content="630" />
-          <meta property="og:image:alt" content="ELSTWICK GROUP — Building businesses. Creating lasting value." />
-          <meta property="og:locale" content={SITE.locale} />
+          <meta property="og:image:alt" content={d.meta.ogAlt} />
+          <meta property="og:locale" content={OG_LOCALE[lang]} />
+          <meta property="og:locale:alternate" content={OG_LOCALE[lang === 'id' ? 'en' : 'id']} />
           <meta name="twitter:card" content="summary_large_image" />
           <meta name="twitter:title" content={title} />
           <meta name="twitter:description" content={description} />
@@ -66,35 +129,40 @@ export const Layout = ({ meta, children }: { meta: PageMeta; children: Child }) 
           <link rel="apple-touch-icon" href="/static/apple-touch-icon.png" />
           <link rel="preload" href="/static/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
           <link rel="preload" href="/static/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin="anonymous" />
-          <link rel="stylesheet" href="/static/styles.css?v=3" />
+          <link rel="stylesheet" href={`/static/styles.css?v=${ASSET_VERSION}`} />
           {meta.jsonLd ? (
             <script type="application/ld+json">{raw(JSON.stringify(meta.jsonLd).replace(/</g, '\\u003c'))}</script>
           ) : null}
           {meta.head}
-          <script src="/static/app.js?v=3" defer></script>
+          <script src={`/static/app.js?v=${ASSET_VERSION}`} defer></script>
         </head>
-        <body>
+        <body data-lang={lang}>
           <a class="skip-link" href="#main">
-            Skip to main content
+            {d.common.skip}
           </a>
           <header class="site-header" id="site-header">
             <div class="site-header-inner container">
-              <Wordmark id="header-home-link" />
-              <button
-                class="nav-toggle"
-                id="nav-toggle"
-                type="button"
-                aria-expanded="false"
-                aria-controls="primary-nav"
-              >
-                <span class="nav-toggle-bars" aria-hidden="true"></span>
-                <span class="nav-toggle-label">Menu</span>
-              </button>
-              <nav class="primary-nav" id="primary-nav" aria-label="Primary">
+              <Wordmark lang={lang} id="header-home-link" />
+              <div class="site-header-tools">
+                <LangSwitch lang={lang} path={path} id="lang-switch-header" />
+                <button
+                  class="nav-toggle"
+                  id="nav-toggle"
+                  type="button"
+                  aria-expanded="false"
+                  aria-controls="primary-nav"
+                  data-label-open={d.common.menu}
+                  data-label-close={d.common.close}
+                >
+                  <span class="nav-toggle-bars" aria-hidden="true"></span>
+                  <span class="nav-toggle-label">{d.common.menu}</span>
+                </button>
+              </div>
+              <nav class="primary-nav" id="primary-nav" aria-label={d.common.primaryNav}>
                 <ul class="primary-nav-list">
-                  {NAV.map((item) => (
+                  {nav.map((item) => (
                     <li>
-                      <a href={item.href} aria-current={isActive(item.href) ? 'page' : undefined}>
+                      <a href={href(lang, item.p)} aria-current={isActive(item.p) ? 'page' : undefined}>
                         {item.label}
                       </a>
                     </li>
@@ -102,10 +170,10 @@ export const Layout = ({ meta, children }: { meta: PageMeta; children: Child }) 
                   <li class="primary-nav-cta">
                     <a
                       class="button button-primary button-small"
-                      href="/contact"
+                      href={href(lang, '/contact')}
                       aria-current={isActive('/contact') ? 'page' : undefined}
                     >
-                      Contact
+                      {d.nav.contact}
                     </a>
                   </li>
                 </ul>
@@ -120,35 +188,33 @@ export const Layout = ({ meta, children }: { meta: PageMeta; children: Child }) 
           <footer class="site-footer" id="site-footer">
             <div class="container site-footer-grid">
               <div class="site-footer-brand">
-                <Wordmark />
-                <p class="site-footer-tagline">{SITE.tagline}</p>
+                <Wordmark lang={lang} />
+                <p class="site-footer-tagline">{d.footer.tagline}</p>
+                <LangSwitch lang={lang} path={path} />
               </div>
-              <nav class="site-footer-nav" aria-label="Footer">
-                <h2 class="site-footer-heading">Group</h2>
+              <nav class="site-footer-nav" aria-label={d.footer.footerNav}>
+                <h2 class="site-footer-heading">{d.footer.groupHeading}</h2>
                 <ul>
-                  <li><a href="/about">About</a></li>
-                  <li><a href="/approach">Our Approach</a></li>
-                  <li><a href="/portfolio">Portfolio</a></li>
+                  <li><a href={href(lang, '/about')}>{d.nav.about}</a></li>
+                  <li><a href={href(lang, '/approach')}>{d.nav.approach}</a></li>
+                  <li><a href={href(lang, '/portfolio')}>{d.nav.portfolio}</a></li>
                 </ul>
               </nav>
-              <nav class="site-footer-nav" aria-label="Contact and legal">
-                <h2 class="site-footer-heading">Connect</h2>
+              <nav class="site-footer-nav" aria-label={d.footer.legalNav}>
+                <h2 class="site-footer-heading">{d.footer.connectHeading}</h2>
                 <ul>
-                  <li><a href="/contact">Contact</a></li>
-                  <li><a href="/contact?type=partnership">Partnerships</a></li>
-                  <li><a href="/contact?type=venture">Venture proposals</a></li>
-                  <li><a href="/privacy">Privacy notice</a></li>
+                  <li><a href={href(lang, '/contact')}>{d.footer.contact}</a></li>
+                  <li><a href={`${href(lang, '/contact')}?type=partnership`}>{d.footer.partnerships}</a></li>
+                  <li><a href={`${href(lang, '/contact')}?type=venture`}>{d.footer.ventures}</a></li>
+                  <li><a href={href(lang, '/privacy')}>{d.footer.privacy}</a></li>
                 </ul>
               </nav>
             </div>
             <div class="container site-footer-base">
               <p>
-                © <span data-year>2026</span> {SITE.name}. All rights reserved.
+                © <span data-year>2026</span> {SITE.name}. {d.footer.rights}
               </p>
-              <p class="site-footer-disclaimer">
-                ELSTWICK GROUP is a business brand based in {SITE.market}. It does not offer investment products or solicit
-                public investment.
-              </p>
+              <p class="site-footer-disclaimer">{d.footer.disclaimer}</p>
             </div>
           </footer>
         </body>
@@ -165,18 +231,27 @@ export const PageHero = ({
   kicker,
   title,
   lede,
+  index,
   children
 }: {
   kicker: string
-  title: Child
+  title: Rich
   lede: string
+  index?: string
   children?: Child
 }) => (
   <section class="page-hero" aria-labelledby="page-title">
     <div class="container page-hero-inner">
-      <p class="kicker">{kicker}</p>
+      <div class="page-hero-head">
+        <p class="kicker">{kicker}</p>
+        {index ? (
+          <span class="page-hero-index" aria-hidden="true">
+            {index}
+          </span>
+        ) : null}
+      </div>
       <h1 class="page-hero-title" id="page-title">
-        {title}
+        <R r={title} />
       </h1>
       <p class="lede">{lede}</p>
       {children}
@@ -190,7 +265,7 @@ export const CtaBand = ({
   primary,
   secondary
 }: {
-  title: Child
+  title: Rich
   body: string
   primary: { href: string; label: string }
   secondary?: { href: string; label: string }
@@ -199,7 +274,7 @@ export const CtaBand = ({
     <div class="container cta-band-inner">
       <div>
         <h2 class="cta-band-title" id="cta-band-title">
-          {title}
+          <R r={title} />
         </h2>
         <p>{body}</p>
       </div>
@@ -217,3 +292,5 @@ export const CtaBand = ({
     </div>
   </section>
 )
+
+export const pad2 = (n: number) => String(n).padStart(2, '0')

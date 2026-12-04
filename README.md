@@ -7,25 +7,27 @@ ELSTWICK is the parent-company identity for building, owning, operating and grow
 
 ## URLs
 
-- **Production (Cloudflare Pages, BYOK):** https://elstwick.pages.dev
-- **Custom domain:** `elstwick.biz.id` (not yet connected; DNS changes need owner approval)
+- **Production (Cloudflare Pages, BYOK):** https://elstwick.pages.dev (Indonesian) · https://elstwick.pages.dev/en (English)
+- **Custom domain:** `elstwick.biz.id` (zone is active in Cloudflare; not connected to the site yet, owner approval required)
 - **Repository:** https://github.com/Sparkmind-obp-off/Elstwick
+- **Rollback baseline:** tag `v1.0-baseline` (commit `c00718f`)
 
 ## Website status
 
 | Area | Status |
 |---|---|
-| Pages: Home, About, Our Approach, Portfolio, Contact, Privacy, 404 | Implemented and tested |
-| Responsive (320 px → wide desktop), mobile navigation, no-JS fallback | Implemented and tested |
-| Accessibility: skip link, focus states, labels, ARIA errors, reduced motion | Implemented and checked (no formal audit) |
-| SEO: titles, descriptions, canonicals, OG/Twitter, sitemap, robots, JSON-LD | Implemented |
-| Inquiry form: validation, honeypot, time trap, same-origin check, KV rate limit, KV storage (180-day TTL) | Implemented and tested |
-| Cloudflare Turnstile | Code ready, **not enabled** (no keys yet) |
-| Email notification of inquiries | **Not implemented** (no verified provider or inbox) |
-| Portfolio ventures | **None published.** The register is empty until ventures are verified |
+| 7 pages × 2 languages (ID primary, EN secondary), language selector with persistence | Implemented and tested |
+| Premium design system, responsive 320 px → wide, no-JS fallback, reduced motion | Implemented and tested |
+| Inquiry form: validation (ID/EN), honeypot, time trap, same-origin, rate limit, duplicate protection | Implemented and tested |
+| KV storage with 180-day automatic expiry | Implemented and verified |
+| Cloudflare Turnstile | **Active** in production |
+| Email notification (Resend) | Code ready, **not enabled** (needs verified domain and inbox) |
+| SEO: canonical, hreflang, per-language OG, sitemap with alternates, robots | Implemented (indexing only on `elstwick.biz.id`) |
+| Lighthouse (mobile, measured) | Perf 98–100 · A11y 100 · Best Practices 100 |
+| Portfolio ventures | **None published.** The register stays empty until ventures are verified |
 
 ### Entry points
-`/` · `/about` · `/approach` · `/portfolio` · `/contact?type=general|partnership|venture|business-development|other` · `/privacy` · `/sitemap.xml` · `/robots.txt` · `POST /contact` (form) · `POST /api/inquiries` (JSON) · `GET /api/health`
+ID: `/` `/about` `/approach` `/portfolio` `/contact` `/privacy` · EN: `/en` `/en/about` … · `/lang/{id|en}` · `/sitemap.xml` · `/robots.txt` · `POST /api/inquiries` · `GET /api/health`
 
 ## Quick start
 
@@ -34,26 +36,15 @@ npm install
 npm run build
 npx wrangler pages dev dist --ip 0.0.0.0 --port 3000
 npm run deploy            # Cloudflare Pages (project: elstwick)
-npm run inquiries:list    # read submitted inquiries (remote KV)
+npm run inquiries:list    # read submitted inquiries (remote KV, needs CLOUDFLARE_API_TOKEN)
 ```
 
-Full architecture, configuration, deployment, rollback and the verification checklist: **[docs/WEBSITE.md](docs/WEBSITE.md)**.
-
-## Project structure
-
-```
-src/index.tsx          Routes, security headers, inquiry handling, sitemap/robots
-src/content/site.ts    All copy + portfolio register (single source of truth)
-src/lib/layout.tsx     Layout, header/nav, footer, shared blocks
-src/lib/inquiry.ts     Validation, spam checks, KV storage and rate limiting
-src/pages/*.tsx        Page templates
-public/static/         styles.css, app.js, self-hosted fonts, icons, OG image
-docs/                  Strategy, operating model, roadmap, website docs
-```
-
-## Data
-- **Inquiry** (KV key `inquiry:<ISO time>:<ref>`): category, name, email, organisation?, message, consentAt, createdAt, ipHash, status. Expires after 180 days.
-- **Rate limit** (KV key `ratelimit:<ipHash>`): counter, expires after 1 hour.
+## Documentation
+- [docs/WEBSITE.md](docs/WEBSITE.md): architecture, pages, journeys, QA results
+- [docs/DESIGN-SYSTEM.md](docs/DESIGN-SYSTEM.md): tokens, typography, components, breakpoints
+- [docs/I18N.md](docs/I18N.md): languages, dictionaries, switching, hreflang
+- [docs/SECURITY.md](docs/SECURITY.md): controls, secrets, data access, retention, incident response
+- [docs/OPERATIONS.md](docs/OPERATIONS.md): inquiries, email, Turnstile, deploy, rollback, custom domain
 
 ## Current group status
 
@@ -77,7 +68,7 @@ docs/                  Strategy, operating model, roadmap, website docs
 - `docs/STRATEGY.md`: parent-company strategy and portfolio model.
 - `docs/OPERATING-MODEL.md`: governance, venture lifecycle and decision rights.
 - `docs/ROADMAP.md`: staged execution plan and release gates.
-- `docs/WEBSITE.md`: website audit, IA, architecture, configuration, deployment, QA, blockers.
+- `docs/WEBSITE.md`, `DESIGN-SYSTEM.md`, `I18N.md`, `SECURITY.md`, `OPERATIONS.md`: website documentation.
 
 ## Important notice
 

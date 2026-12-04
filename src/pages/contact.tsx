@@ -1,30 +1,50 @@
-import { INQUIRY_CATEGORIES, RETENTION_DAYS, type InquiryCategory } from '../content/site'
-import type { FieldErrors } from '../lib/inquiry'
-import { LIMITS } from '../lib/inquiry'
-import { Layout, PageHero } from '../lib/layout'
+import { INQUIRY_CATEGORY_VALUES, type InquiryCategory } from '../content/site'
+import { t, type Lang } from '../i18n'
+import { LIMITS, type FieldErrors } from '../lib/inquiry'
+import { Layout, PageHero, href, pad2 } from '../lib/layout'
 
 export type ContactState = {
-  /** Whether a storage backend is configured. If false, the form is shown as not connected. */
+  lang: Lang
   connected: boolean
   turnstileSiteKey?: string
-  /** Pre-selected inquiry type (from ?type=). */
   preselect?: string
   values?: Partial<Record<'category' | 'name' | 'email' | 'organization' | 'message', string>> & { consent?: boolean }
   errors?: FieldErrors
-  /** Form-level error (rate limit, spam check, server error). */
   formError?: string
-  /** Reference number when the submission succeeded. */
   successReference?: string
+  duplicate?: boolean
   renderedAt: number
 }
 
 const FieldError = ({ id, message }: { id: string; message?: string }) => (
-  <p class="field-error" id={id} data-error-for={id.replace('-error', '')} hidden={!message}>
+  <p class="field-error" id={id} hidden={!message}>
     {message ?? ''}
   </p>
 )
 
+export const SuccessPanel = ({ lang, reference, duplicate }: { lang: Lang; reference: string; duplicate?: boolean }) => {
+  const c = t(lang).contact
+  return (
+    <div class="form-status form-status-success" role="status" tabindex={-1} id="form-status">
+      <span class="form-status-icon" aria-hidden="true">✓</span>
+      <h2 class="form-status-title">{c.successTitle}</h2>
+      <p>
+        {c.successPre}
+        <strong class="reference">{reference}</strong>
+        {c.successPost}
+      </p>
+      {duplicate ? <p class="fine-print">{c.duplicate}</p> : null}
+      <a class="button button-ghost" href={href(lang, '/')}>
+        {c.returnHome}
+      </a>
+    </div>
+  )
+}
+
 export const ContactPage = (state: ContactState) => {
+  const { lang } = state
+  const d = t(lang)
+  const c = d.contact
   const v = state.values ?? {}
   const e = state.errors ?? {}
   const selected = (v.category ?? state.preselect ?? '') as InquiryCategory | ''
@@ -33,84 +53,55 @@ export const ContactPage = (state: ContactState) => {
   return (
     <Layout
       meta={{
+        lang,
         path: '/contact',
-        title: 'Contact',
-        description:
-          'Contact ELSTWICK GROUP about business partnerships, venture proposals, business development or general inquiries.',
+        ...d.meta.pages.contact,
         head: state.turnstileSiteKey ? (
-          <script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+          <script src="https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=elstwickTurnstileReady" async defer></script>
         ) : undefined
       }}
     >
-      <PageHero
-        kicker="Contact"
-        title={
-          <>
-            Start a <em>serious conversation.</em>
-          </>
-        }
-        lede="Tell us about your partnership idea, venture or business inquiry. Every submission is read and reviewed by the ELSTWICK team."
-      />
+      <PageHero kicker={c.kicker} title={c.title} lede={c.lede} index="04" />
 
-      <section class="section section-paper" id="inquiry" aria-labelledby="inquiry-title">
+      <section class="section section-paper" id="inquiry" aria-label={c.kicker}>
         <div class="container contact-layout">
           <aside class="contact-aside" aria-labelledby="contact-aside-title">
             <h2 class="contact-aside-title" id="contact-aside-title">
-              Before you write
+              {c.asideTitle}
             </h2>
             <ol class="contact-steps">
-              <li>
-                <strong>Choose the inquiry type</strong> that best matches your reason for contacting us.
-              </li>
-              <li>
-                <strong>Share how to reach you.</strong> We only ask for what we need to reply.
-              </li>
-              <li>
-                <strong>Explain your inquiry.</strong> For venture proposals, include the customer, the problem and any
-                evidence of demand.
-              </li>
-              <li>
-                <strong>Review and submit.</strong> You will see a confirmation with a reference number.
-              </li>
+              {c.steps.map((s) => (
+                <li>
+                  <strong>{s.strong}</strong>
+                  {s.text}
+                </li>
+              ))}
             </ol>
+            <p class="fine-print">{c.asideNote}</p>
             <p class="fine-print">
-              We review every inquiry, but we cannot guarantee a reply to every message or a specific response time.
-              Please do not send confidential, financial or sensitive personal information through this form.
-            </p>
-            <p class="fine-print">
-              Read our <a href="/privacy">privacy notice</a> to see how inquiry data is handled.
+              {c.privacyPre}
+              <a href={href(lang, '/privacy')}>{c.privacyLink}</a>
+              {c.privacyPost}
             </p>
           </aside>
 
-          <div class="contact-main">
+          <div class="contact-main" id="contact-main">
             {state.successReference ? (
-              <div class="form-status form-status-success" role="status" tabindex={-1} id="form-status">
-                <h2 class="form-status-title">Thank you — your inquiry has been received.</h2>
-                <p>
-                  Your reference number is <strong class="reference">{state.successReference}</strong>. Please keep it for
-                  your records. Our team reviews every inquiry; if your inquiry is relevant, we will reply using the email
-                  address you provided.
-                </p>
-                <a class="button button-ghost" href="/">
-                  Return to the homepage
-                </a>
-              </div>
+              <SuccessPanel lang={lang} reference={state.successReference} duplicate={state.duplicate} />
             ) : !state.connected ? (
               <div class="form-status form-status-warning" role="note" id="form-status">
-                <h2 class="form-status-title">The inquiry form is not yet connected.</h2>
-                <p>
-                  Our inquiry system is being configured and cannot accept submissions at the moment. We have not
-                  published an alternative contact channel yet. Please check back soon.
-                </p>
+                <h2 class="form-status-title">{c.notConnectedTitle}</h2>
+                <p>{c.notConnectedBody}</p>
               </div>
             ) : (
               <form
                 class="inquiry-form"
                 id="inquiry-form"
                 method="post"
-                action="/contact"
+                action={href(lang, '/contact')}
                 novalidate
                 data-enhance="true"
+                data-lang={lang}
                 aria-describedby="form-required-note"
               >
                 <div
@@ -121,38 +112,34 @@ export const ContactPage = (state: ContactState) => {
                   hidden={!state.formError && errorCount === 0}
                 >
                   <h2 class="form-status-title" id="form-status-title">
-                    {state.formError
-                      ? 'Your inquiry could not be sent.'
-                      : `Please correct ${errorCount} ${errorCount === 1 ? 'field' : 'fields'} below.`}
+                    {state.formError ? c.couldNotSend : c.correctFields(errorCount)}
                   </h2>
-                  <p id="form-status-body">{state.formError ?? 'Each issue is described next to the relevant field.'}</p>
+                  <p id="form-status-body">{state.formError ?? c.fieldsHint}</p>
                 </div>
 
                 <p class="form-required-note" id="form-required-note">
-                  Fields marked <span aria-hidden="true">*</span>
-                  <span class="visually-hidden">with an asterisk</span> are required.
+                  {c.required}
                 </p>
 
-                {/* Step 1 */}
                 <fieldset class="form-step" aria-describedby={e.category ? 'category-error' : undefined}>
                   <legend class="form-step-legend">
-                    <span class="form-step-number" aria-hidden="true">01</span>
-                    Inquiry type <span aria-hidden="true">*</span>
+                    <span class="form-step-number" aria-hidden="true">{pad2(1)}</span>
+                    {c.stepTitles[0]} <span aria-hidden="true">*</span>
                   </legend>
                   <div class="choice-grid" role="radiogroup" aria-required="true">
-                    {INQUIRY_CATEGORIES.map((c) => (
+                    {INQUIRY_CATEGORY_VALUES.map((value) => (
                       <label class="choice">
                         <input
                           type="radio"
                           name="category"
-                          value={c.value}
-                          checked={selected === c.value}
+                          value={value}
+                          checked={selected === value}
                           required
                           aria-invalid={e.category ? 'true' : undefined}
                         />
                         <span class="choice-body">
-                          <span class="choice-label">{c.label}</span>
-                          <span class="choice-hint">{c.hint}</span>
+                          <span class="choice-label">{d.categories[value].label}</span>
+                          <span class="choice-hint">{d.categories[value].hint}</span>
                         </span>
                       </label>
                     ))}
@@ -160,16 +147,15 @@ export const ContactPage = (state: ContactState) => {
                   <FieldError id="category-error" message={e.category} />
                 </fieldset>
 
-                {/* Step 2 */}
                 <fieldset class="form-step">
                   <legend class="form-step-legend">
-                    <span class="form-step-number" aria-hidden="true">02</span>
-                    Your details
+                    <span class="form-step-number" aria-hidden="true">{pad2(2)}</span>
+                    {c.stepTitles[1]}
                   </legend>
                   <div class="field-grid">
                     <div class="field">
                       <label for="name">
-                        Name <span aria-hidden="true">*</span>
+                        {c.labels.name} <span aria-hidden="true">*</span>
                       </label>
                       <input
                         id="name"
@@ -187,7 +173,7 @@ export const ContactPage = (state: ContactState) => {
                     </div>
                     <div class="field">
                       <label for="email">
-                        Email <span aria-hidden="true">*</span>
+                        {c.labels.email} <span aria-hidden="true">*</span>
                       </label>
                       <input
                         id="email"
@@ -195,6 +181,7 @@ export const ContactPage = (state: ContactState) => {
                         type="email"
                         autocomplete="email"
                         inputmode="email"
+                        spellcheck={false}
                         required
                         maxlength={LIMITS.email.max}
                         value={v.email ?? ''}
@@ -205,7 +192,7 @@ export const ContactPage = (state: ContactState) => {
                     </div>
                     <div class="field field-full">
                       <label for="organization">
-                        Organisation <span class="field-optional">(optional)</span>
+                        {c.labels.organization} <span class="field-optional">{c.labels.optional}</span>
                       </label>
                       <input
                         id="organization"
@@ -222,19 +209,17 @@ export const ContactPage = (state: ContactState) => {
                   </div>
                 </fieldset>
 
-                {/* Step 3 */}
                 <fieldset class="form-step">
                   <legend class="form-step-legend">
-                    <span class="form-step-number" aria-hidden="true">03</span>
-                    Your inquiry
+                    <span class="form-step-number" aria-hidden="true">{pad2(3)}</span>
+                    {c.stepTitles[2]}
                   </legend>
                   <div class="field">
                     <label for="message">
-                      Message <span aria-hidden="true">*</span>
+                      {c.labels.message} <span aria-hidden="true">*</span>
                     </label>
                     <p class="field-hint" id="message-hint">
-                      Between {LIMITS.message.min} and {LIMITS.message.max} characters. Please avoid sharing confidential or
-                      sensitive information.
+                      {c.messageHint(LIMITS.message.min, LIMITS.message.max)}
                     </p>
                     <textarea
                       id="message"
@@ -248,18 +233,17 @@ export const ContactPage = (state: ContactState) => {
                     >
                       {v.message ?? ''}
                     </textarea>
-                    <p class="field-count" id="message-count" aria-live="polite" data-max={LIMITS.message.max}>
+                    <p class="field-count" id="message-count" data-max={LIMITS.message.max}>
                       {(v.message ?? '').length} / {LIMITS.message.max}
                     </p>
                     <FieldError id="message-error" message={e.message} />
                   </div>
                 </fieldset>
 
-                {/* Step 4 */}
                 <fieldset class="form-step">
                   <legend class="form-step-legend">
-                    <span class="form-step-number" aria-hidden="true">04</span>
-                    Review &amp; submit
+                    <span class="form-step-number" aria-hidden="true">{pad2(4)}</span>
+                    {c.stepTitles[3]}
                   </legend>
                   <div class="field field-check">
                     <input
@@ -273,30 +257,43 @@ export const ContactPage = (state: ContactState) => {
                       aria-describedby="consent-error"
                     />
                     <label for="consent">
-                      I agree that ELSTWICK GROUP may store and use the information in this form to review and respond to
-                      my inquiry. Inquiry data is kept for up to {RETENTION_DAYS} days, as described in the{' '}
-                      <a href="/privacy">privacy notice</a>. <span aria-hidden="true">*</span>
+                      {c.consentPre}
+                      <a href={href(lang, '/privacy')}>{c.consentLink}</a>
+                      {c.consentPost} <span aria-hidden="true">*</span>
                     </label>
                   </div>
                   <FieldError id="consent-error" message={e.consent} />
 
-                  {/* Spam protection: honeypot (hidden from people and assistive tech) + time trap */}
                   <div class="hp-field" aria-hidden="true">
-                    <label for="website">Leave this field empty</label>
+                    <label for="website">Website</label>
                     <input id="website" name="website" type="text" tabindex={-1} autocomplete="off" value="" />
                   </div>
                   <input type="hidden" name="rendered_at" value={String(state.renderedAt)} />
+                  <input type="hidden" name="lang" value={lang} />
 
                   {state.turnstileSiteKey ? (
-                    <div class="cf-turnstile" data-sitekey={state.turnstileSiteKey} data-theme="light"></div>
+                    <div class="turnstile-wrap">
+                      <div
+                        class="cf-turnstile"
+                        data-sitekey={state.turnstileSiteKey}
+                        data-theme="light"
+                        data-language={lang}
+                        data-refresh-expired="auto"
+                      ></div>
+                      <noscript>
+                        <p class="fine-print">{c.noscript}</p>
+                      </noscript>
+                      <p class="fine-print">{c.turnstileNote}</p>
+                    </div>
                   ) : null}
 
                   <div class="form-actions">
                     <button class="button button-primary" type="submit" id="inquiry-submit">
-                      <span class="button-label">Submit inquiry</span>
+                      <span class="button-spinner" aria-hidden="true"></span>
+                      <span class="button-label">{c.submit}</span>
                       <span class="button-arrow" aria-hidden="true">→</span>
                     </button>
-                    <p class="fine-print">You will see a confirmation on this page once your inquiry is received.</p>
+                    <p class="fine-print">{c.afterSubmit}</p>
                   </div>
                 </fieldset>
               </form>
@@ -304,6 +301,35 @@ export const ContactPage = (state: ContactState) => {
           </div>
         </div>
       </section>
+      <div
+        hidden
+        id="i18n-contact"
+        data-json={JSON.stringify({
+          v: c.validation.category,
+          nameMissing: c.validation.nameMissing,
+          nameShort: c.validation.nameShort,
+          emailMissing: c.validation.emailMissing,
+          emailInvalid: c.validation.emailInvalid,
+          messageMissing: c.validation.messageMissing,
+          messageShort: c.validation.messageShort(LIMITS.message.min),
+          consent: c.validation.consent,
+          category: c.validation.category,
+          correctOne: c.correctFields(1),
+          correctMany: c.correctFields(2).replace('2', '{n}'),
+          fieldsHint: c.fieldsHint,
+          couldNotSend: c.couldNotSend,
+          network: c.network,
+          turnstile: c.server.turnstile,
+          submit: c.submit,
+          sending: c.sending,
+          successTitle: c.successTitle,
+          successPre: c.successPre,
+          successPost: c.successPost,
+          duplicate: c.duplicate,
+          returnHome: c.returnHome,
+          homeHref: href(lang, '/')
+        })}
+      ></div>
     </Layout>
   )
 }

@@ -1,107 +1,121 @@
-# ELSTWICK GROUP — Website: Product, Architecture & Operations
+# ELSTWICK GROUP — Website
 
-## 1. Repository audit (before this release)
+Corporate website for `elstwick.biz.id`. Bilingual (Bahasa Indonesia primary, English secondary), server-rendered with Hono on Cloudflare Pages, progressively enhanced.
 
-| Item | Finding | Action |
+Related documents: [DESIGN-SYSTEM](DESIGN-SYSTEM.md) · [I18N](I18N.md) · [SECURITY](SECURITY.md) · [OPERATIONS](OPERATIONS.md)
+
+## 1. Status
+
+| Area | Status |
+|---|---|
+| 7 pages × 2 languages (Home, About, Approach, Portfolio, Contact, Privacy, 404) | Implemented, tested |
+| Language selector ID \| EN, persistence, hreflang, per-language metadata and OG image | Implemented, tested |
+| Inquiry form (validation, honeypot, time trap, same-origin, rate limit, duplicate protection) | Implemented, tested |
+| KV storage with 180-day TTL | Implemented, verified (KV `expiration` = submission + 180 days) |
+| Cloudflare Turnstile | **Active in production** (widget "ELSTWICK inquiry form", managed mode) |
+| Email notification (Resend) | **Code ready, not enabled.** Needs a verified sender domain and inbox (see OPERATIONS) |
+| Custom domain `elstwick.biz.id` | **Not connected.** The zone is active in the Cloudflare account; owner approval required |
+| Portfolio ventures | None published (register empty until verified) |
+
+## 2. Information architecture
+
+| Indonesian (default) | English | Purpose |
 |---|---|---|
-| `index.html` + `styles.css` | Single static landing page, anchor-only navigation, no mobile nav (links hidden < 760px), Georgia serif accents, Google Fonts | Replaced with a multi-page Hono app; visual direction (forest / ivory / lime, Manrope + DM Sans) retained and refined |
-| Contact | `mailto:hello@elstwick.biz.id` — unverified placeholder | Removed. Replaced with a real inquiry form backed by Cloudflare KV |
-| Portfolio | Capability cards labelled as portfolio; honest disclaimer | Replaced with a status-driven portfolio register (empty until verified) |
-| SEO | Description only | Titles, descriptions, canonicals, OG/Twitter, sitemap, robots, JSON-LD Organization |
-| Accessibility | No skip link, no focus styles, low-contrast 8–9px text | Skip link, visible focus, ≥13px text, AA-oriented colours, reduced-motion support |
-| Docs (`STRATEGY`, `OPERATING-MODEL`, `ROADMAP`) | Valid and useful | Preserved unchanged |
+| `/` | `/en` | Hero, introduction, vision & mission, philosophy, lifecycle preview, portfolio status, principles, partnership, CTA |
+| `/about` | `/en/about` | Identity, purpose, vision, mission, philosophy, principles, long-term direction |
+| `/approach` | `/en/approach` | 8-stage lifecycle with sticky stage rail, decision rules, metrics |
+| `/portfolio` | `/en/portfolio` | Venture register (Active / In development / Concept / Archived), criteria |
+| `/contact` | `/en/contact` | 4-step inquiry form, `?type=general\|partnership\|venture\|business-development\|other` |
+| `/privacy` | `/en/privacy` | Privacy notice (reflects actual configuration) |
+| any unknown path | `/en/<unknown>` | Localized 404 with useful links (HTTP 404) |
 
-## 2. Sitemap / information architecture
+Utility routes: `/lang/:lang?next=` (language switch), `/sitemap.xml`, `/robots.txt`, `POST /api/inquiries`, `GET /api/health` (configuration flags only).
 
-```
-/                 Home — hero, intro, philosophy, approach preview, portfolio status, principles, partnership, CTA
-/about            Who we are, why we exist, vision & mission, philosophy, principles, long-term direction
-/approach         8-stage lifecycle (question + exit gate per stage), decision rules, what we measure
-/portfolio        Venture register (status-labelled), status definitions, evaluation criteria
-/contact          4-step inquiry form (?type=general|partnership|venture|business-development|other)
-/privacy          Privacy notice (collection, purpose, storage, retention, tracking)
-/sitemap.xml      Canonical URLs
-/robots.txt       Allow on elstwick.biz.id only; Disallow on *.pages.dev previews
-/api/inquiries    POST JSON — inquiry submission (used by progressive enhancement)
-/api/health       GET — storage/turnstile configuration status (no secrets)
-```
-
-Customer journeys: first-time visitor (Home → Approach → Portfolio → Contact), partner (Home → About/Approach → partnership card → `/contact?type=partnership`), founder (Approach/Portfolio CTA → `/contact?type=venture`). The inquiry type is pre-selected from the CTA.
+### Customer journeys
+- **First-time visitor:** Home → Approach (stage chips deep-link to `#stage-NN`) → Portfolio → Contact.
+- **Partner:** Home partnership card → `/contact?type=partnership` (pre-selected) → reference number.
+- **Founder:** Approach/Portfolio CTA → `/contact?type=venture` → reference number.
 
 ## 3. Architecture
 
 ```
-Visitor ──► Cloudflare Pages (static /static/* assets)
-        └─► Pages Function (_worker.js, Hono, server-rendered JSX)
-                 └─ POST /contact  (no-JS form)      ┐
-                 └─ POST /api/inquiries (JS fetch)   ┴─► same-origin check → honeypot + time-trap
-                                                         → validation → [Turnstile, if configured]
-                                                         → KV rate limit (5/h per hashed IP)
-                                                         → KV store (TTL 180 days) → reference ELS-XXXX-XXXX
+Visitor ─► Cloudflare Pages
+            ├─ /static/*  → static assets (CSS, JS, fonts, images)
+            └─ _worker.js → Hono (server-rendered JSX, both languages)
+                 POST /contact | /en/contact   (no-JS form)
+                 POST /api/inquiries           (JS fetch)
+                    → same-origin → honeypot + time trap → localized validation
+                    → Turnstile siteverify → duplicate check (KV, 1 h)
+                    → rate limit (KV, 5/h per salted IP hash)
+                    → KV store (TTL 180 d) → reference ELS-XXXX-XXXX
+                    → [optional] Resend notification, real outcome recorded on the record
 ```
 
-- **Stack:** Hono 4 + Vite + `@hono/vite-cloudflare-pages`. HTML is server-rendered; `public/static/app.js` only enhances (mobile menu, inline validation, fetch submit). The whole site, including the form, works without JavaScript.
-- **Content:** all copy and structured data in `src/content/site.ts`.
-- **Storage decision:** D1 was preferred but the Cloudflare account has reached its free-plan D1 database limit. Cloudflare KV (free tier) is used instead; its native expiration enforces the retention policy with no cron. Rate limiting is best-effort (KV is eventually consistent). Note: Genspark *hosted* deploy does not support KV — this project uses BYOK Pages deploy, where KV is supported.
-- **Not included (by design):** Clerk/auth, D1, email delivery, analytics, CI/CD. Add only when there is a verified need.
-- **Security:** strict CSP (no inline script/style), HSTS, X-Frame-Options DENY, nosniff, Referrer-Policy, Permissions-Policy, COOP. All output escaped by Hono JSX. IPs stored only as salted SHA-256 hashes.
+| Layer | Choice | Notes |
+|---|---|---|
+| Framework | Hono 4 + Vite + `@hono/vite-cloudflare-pages` | Unchanged from v1 |
+| Rendering | Server-side JSX; `public/static/app.js` enhances only | Fully usable without JS (form submits; Turnstile requires JS) |
+| Storage | Cloudflare KV `INQUIRIES` | D1 free-plan quota exhausted; KV TTL enforces retention natively |
+| Anti-spam | Turnstile (explicit render, compact below 300 px) | Secret only server-side |
+| Email | Resend (optional) | Disabled until verified |
+| Auth / DB / analytics | None | Not required for this site |
+
+### Source layout
+```
+src/index.tsx          Routing (ID + /en), language switch, inquiry pipeline, SEO routes, headers
+src/i18n/en.ts         English dictionary (defines the Dict type)
+src/i18n/id.ts         Indonesian dictionary (must satisfy Dict → missing keys fail the build)
+src/i18n/index.ts      Language helpers (localePath, parsePath, constants)
+src/content/site.ts    Language-neutral config, retention, categories, portfolio register
+src/lib/layout.tsx     Layout, header, language switch, footer, shared blocks
+src/lib/inquiry.ts     Validation, Turnstile, KV storage, dedupe, rate limit, notification
+src/pages/*.tsx        Page templates (all take `lang`)
+public/static/         styles.css, app.js, fonts, favicon, og-image-{id,en}.png
+```
 
 ### Adding a portfolio venture
-Edit `VENTURES` in `src/content/site.ts`, set `approvedForPublication: true`, build and deploy. The Home overview and Portfolio page update automatically.
+Add an entry to `VENTURES` in `src/content/site.ts` with `name`, `status`, `category {id,en}`, `description {id,en}`, an optional `url`, and `approvedForPublication: true`. Build and deploy. Home, Portfolio and badges update automatically.
 
-## 4. Configuration
-
-| Name | Type | Required | Purpose |
-|---|---|---|---|
-| `INQUIRIES` | KV binding (`wrangler.jsonc`) | Yes for a working form | Inquiry + rate-limit storage. Without it the form honestly shows "not yet connected". |
-| `IP_HASH_SALT` | Secret | Recommended | Salt for IP hashing. Falls back to a built-in default. |
-| `TURNSTILE_SITE_KEY` | Secret/var | Optional | Enables Cloudflare Turnstile widget (free). |
-| `TURNSTILE_SECRET_KEY` | Secret | Optional | Server verification. Turnstile activates only when both keys are set. |
-
-```bash
-openssl rand -hex 32 | npx wrangler pages secret put IP_HASH_SALT --project-name elstwick
-```
-
-For local development put secrets in `.dev.vars` (gitignored).
-
-## 5. Build, run, deploy
-
+## 4. Build & deploy
 ```bash
 npm install
-npm run build                    # → dist/_worker.js + dist/static
-npx wrangler pages dev dist --ip 0.0.0.0 --port 3000   # local, uses local KV
-npm run deploy                   # wrangler pages deploy dist --project-name elstwick --branch main
+npm run build
+npx wrangler pages dev dist --ip 0.0.0.0 --port 3000   # local (uses .dev.vars + local KV)
+npm run deploy                                          # Cloudflare Pages project "elstwick", branch main
 ```
+Configuration, rollback and verification steps are covered in [OPERATIONS.md](OPERATIONS.md).
 
-Reading inquiries:
-```bash
-npm run inquiries:list                                         # list keys (chronological)
-npx wrangler kv key get "<key>" --namespace-id dd11af120f7c451488e9069878cd338b --remote
-```
+## 5. QA results (2026-12-04, measured)
 
-### Custom domain (requires owner approval — not done)
-`elstwick.biz.id` must be an active zone in the same Cloudflare account, then:
-```bash
-npx wrangler pages domain add elstwick.biz.id --project-name elstwick
-```
-or Dashboard → Pages → elstwick → Custom domains. Cloudflare creates the CNAME. Only after that will `robots.txt` allow indexing.
+**Lighthouse 12, mobile emulation, local production build:**
 
-### Rollback
-Dashboard → Workers & Pages → elstwick → Deployments → choose a previous deployment → *Rollback to this deployment*. Or `git revert` + `npm run deploy`.
+| Page | Perf | A11y | Best practices | SEO* | LCP | CLS | TBT |
+|---|---|---|---|---|---|---|---|
+| `/` | 100 | 100 | 100 | 66 | 1.4 s | 0 | 0 ms |
+| `/en` | 100 | 100 | 100 | 66 | 1.4 s | 0 | 80 ms |
+| `/about` | 100 | 100 | 100 | 66 | 1.4 s | 0 | 0 ms |
+| `/approach` | 100 | 100 | 100 | 66 | 1.4 s | 0 | 0 ms |
+| `/portfolio` | 100 | 100 | 100 | 66 | 1.4 s | 0 | 40 ms |
+| `/contact` | 98 | 100 | 100 | 66 | 2.4 s | 0 | 10 ms |
+| `/en/contact` | 98 | 100 | 100 | 66 | 2.4 s | 0 | 50 ms |
+| `/privacy` | 100 | 100 | 100 | 66 | 1.4 s | 0 | 0 ms |
 
-### Production verification checklist
-- [ ] All 6 pages return 200, unknown path returns 404 page
-- [ ] `/api/health` → `inquiryStorage: "connected"`
-- [ ] Submit a test inquiry → reference shown → key visible via `inquiries:list` → delete test key
-- [ ] Mobile menu opens/closes (Esc, outside click)
-- [ ] `robots.txt` = Disallow on pages.dev, Allow on custom domain
-- [ ] Security headers present (`curl -I`)
+\* The single failing SEO audit is `is-crawlable`, caused by the intentional `noindex` on non-canonical hosts (localhost, `*.pages.dev`). All other SEO audits pass: title, description, canonical, hreflang, robots.txt, status code, link text and crawlable anchors. On `elstwick.biz.id` indexing is allowed automatically.
 
-## 6. Open blockers / owner decisions
+**Functional tests (Playwright + curl):**
+- All 14 page URLs return 200; unknown paths return a localized 404; trailing-slash URLs and `/id/*` redirect with 301.
+- No horizontal overflow at 320, 375, 768, 1024, 1440 or 1920 px in either language.
+- No console errors.
+- Language switch via the UI works (ID → EN → ID). The choice persists across navigation and refresh. The open redirect in `/lang?next=//evil.com` is blocked.
+- Mobile menu opens and closes (Esc, outside click), labels are localized, and the no-JS menu is visible.
+- Skip link is the first Tab stop and moves focus to `<main>`. Reduced motion disables all animation.
+- Form tests:
+  - Localized client and server validation messages.
+  - Missing Turnstile token → 400 (localized message).
+  - Valid submission → 201 with a reference number.
+  - Re-submitting the same message → same reference, `duplicate: true`, nothing stored twice.
+  - 6th submission in an hour → 429.
+  - Honeypot or too-fast submission → 400.
+  - Cross-origin POST → 403.
 
-1. **Custom domain / DNS** for `elstwick.biz.id` — needs explicit approval.
-2. **Inquiry notification** — submissions are stored, not emailed. Choose a verified free email provider (e.g. Resend free tier) and a verified inbox before adding notifications.
-3. **Verified contact email** — `hello@elstwick.biz.id` is not published until ownership/mail routing is verified.
-4. **Turnstile** — optional; create a free widget and set the two keys.
-5. **Privacy contact channel** and legal review of the privacy notice.
-6. **First portfolio venture** — none published until verified and approved.
+**Limitations:** no formal WCAG audit with assistive-technology users. Lighthouse automated accessibility checks only.

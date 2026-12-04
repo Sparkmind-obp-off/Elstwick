@@ -3,18 +3,67 @@
   'use strict'
   var root = document.documentElement
   root.classList.add('js')
+  var reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches
+
+  /* ---------------- Turnstile (explicit render, responsive size) ---------------- */
+  var tsLoaded = false
+  var domReady = false
+  function renderTurnstile() {
+    if (!tsLoaded || !domReady || !window.turnstile) return
+    var box = document.querySelector('.cf-turnstile')
+    if (!box || box.getAttribute('data-rendered') === 'true') return
+    box.setAttribute('data-rendered', 'true')
+    // Normal widget needs 300px; fall back to compact on narrow screens.
+    var size = box.parentElement && box.parentElement.clientWidth < 300 ? 'compact' : 'normal'
+    window.turnstile.render(box, {
+      sitekey: box.getAttribute('data-sitekey'),
+      theme: 'light',
+      language: box.getAttribute('data-language') || 'auto',
+      size: size,
+      'refresh-expired': 'auto'
+    })
+  }
+  window.elstwickTurnstileReady = function () {
+    tsLoaded = true
+    renderTurnstile()
+  }
+  if (window.turnstile) tsLoaded = true
 
   document.addEventListener('DOMContentLoaded', function () {
-    // Footer year
     var y = String(new Date().getFullYear())
     document.querySelectorAll('[data-year]').forEach(function (el) {
       el.textContent = y
     })
-
+    initHeader()
     initNav()
     initReveal()
+    initLifecycleRail()
     initForm()
+    domReady = true
+    renderTurnstile()
   })
+
+  /* ---------------- Scroll-aware header ---------------- */
+  function initHeader() {
+    var header = document.getElementById('site-header')
+    if (!header) return
+    var ticking = false
+    function update() {
+      header.classList.toggle('is-scrolled', window.scrollY > 8)
+      ticking = false
+    }
+    window.addEventListener(
+      'scroll',
+      function () {
+        if (!ticking) {
+          ticking = true
+          window.requestAnimationFrame(update)
+        }
+      },
+      { passive: true }
+    )
+    update()
+  }
 
   /* ---------------- Mobile navigation ---------------- */
   function initNav() {
@@ -22,14 +71,15 @@
     var nav = document.getElementById('primary-nav')
     if (!toggle || !nav) return
     var mq = window.matchMedia('(max-width: 860px)')
+    var label = toggle.querySelector('.nav-toggle-label')
+    var openLabel = toggle.getAttribute('data-label-open') || 'Menu'
+    var closeLabel = toggle.getAttribute('data-label-close') || 'Close'
 
     function setOpen(open) {
       toggle.setAttribute('aria-expanded', open ? 'true' : 'false')
       nav.classList.toggle('is-open', open)
-      var label = toggle.querySelector('.nav-toggle-label')
-      if (label) label.textContent = open ? 'Close' : 'Menu'
+      if (label) label.textContent = open ? closeLabel : openLabel
     }
-
     toggle.addEventListener('click', function () {
       var open = toggle.getAttribute('aria-expanded') !== 'true'
       setOpen(open)
@@ -57,12 +107,11 @@
     })
   }
 
-  /* ---------------- Subtle reveal (respects reduced motion via CSS) ---------------- */
+  /* ---------------- Subtle reveal ---------------- */
   function initReveal() {
-    if (!('IntersectionObserver' in window)) return
-    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return
+    if (!('IntersectionObserver' in window) || reduceMotion) return
     var targets = document.querySelectorAll(
-      '.pillar, .principle, .audience-card, .stage-chip, .lifecycle-stage, .criteria-card, .status-card'
+      '.pillar, .principle, .audience-card, .stage-chip, .lifecycle-stage, .criteria-card, .status-card, .mission-list li'
     )
     var io = new IntersectionObserver(
       function (entries) {
@@ -76,36 +125,63 @@
       { rootMargin: '0px 0px -8% 0px' }
     )
     targets.forEach(function (el) {
-      var r = el.getBoundingClientRect()
-      if (r.top < window.innerHeight) return // already on screen: leave visible
+      if (el.getBoundingClientRect().top < window.innerHeight) return
       el.setAttribute('data-reveal', '')
       io.observe(el)
     })
   }
 
-  /* ---------------- Inquiry form ---------------- */
-  var MESSAGES = {
-    category: 'Please choose an inquiry type.',
-    nameMissing: 'Please enter your name.',
-    nameShort: 'Your name looks too short.',
-    emailMissing: 'Please enter your email address.',
-    emailInvalid: 'Please enter a valid email address, for example name@company.com.',
-    messageMissing: 'Please describe your inquiry.',
-    messageShort: 'Please add a little more detail (at least 20 characters).',
-    consent: 'Please confirm that we may use these details to respond to your inquiry.'
+  /* ---------------- Lifecycle rail: highlight current stage ---------------- */
+  function initLifecycleRail() {
+    var links = document.querySelectorAll('[data-stage-link]')
+    if (!links.length || !('IntersectionObserver' in window)) return
+    var map = {}
+    links.forEach(function (a) {
+      map[a.getAttribute('data-stage-link')] = a
+    })
+    var io = new IntersectionObserver(
+      function (entries) {
+        entries.forEach(function (entry) {
+          if (!entry.isIntersecting) return
+          var id = entry.target.getAttribute('data-stage')
+          links.forEach(function (a) {
+            a.classList.remove('is-active')
+            a.removeAttribute('aria-current')
+          })
+          if (map[id]) {
+            map[id].classList.add('is-active')
+            map[id].setAttribute('aria-current', 'step')
+          }
+        })
+      },
+      { rootMargin: '-40% 0px -55% 0px' }
+    )
+    document.querySelectorAll('[data-stage]').forEach(function (el) {
+      io.observe(el)
+    })
   }
+
+  /* ---------------- Inquiry form ---------------- */
   var EMAIL_RE = /^[^\s@<>()[\]\\,;:"]+@[^\s@<>()[\]\\,;:"]+\.[A-Za-z]{2,63}$/
 
   function initForm() {
     var form = document.getElementById('inquiry-form')
     if (!form || form.getAttribute('data-enhance') !== 'true') return
-
+    var M = {}
+    try {
+      M = JSON.parse(document.getElementById('i18n-contact').getAttribute('data-json') || '{}')
+    } catch (e) {
+      return // fall back to native server-rendered form submission
+    }
+    var lang = form.getAttribute('data-lang') || 'id'
     var status = document.getElementById('form-status')
     var statusTitle = document.getElementById('form-status-title')
     var statusBody = document.getElementById('form-status-body')
     var submit = document.getElementById('inquiry-submit')
     var message = form.elements.namedItem('message')
     var counter = document.getElementById('message-count')
+    var consent = form.elements.namedItem('consent')
+    var inFlight = false
 
     if (message && counter) {
       var max = counter.getAttribute('data-max')
@@ -116,7 +192,6 @@
       update()
     }
 
-    // Validate a field when the user leaves it (only once they've interacted).
     ;['name', 'email', 'message'].forEach(function (n) {
       var el = form.elements.namedItem(n)
       if (!el) return
@@ -132,7 +207,6 @@
         showError('category', '')
       })
     })
-    var consent = form.elements.namedItem('consent')
     if (consent)
       consent.addEventListener('change', function () {
         if (consent.checked) showError('consent', '')
@@ -141,7 +215,7 @@
     function value(n) {
       var el = form.elements.namedItem(n)
       if (!el) return ''
-      if (el instanceof RadioNodeList) return el.value
+      if (typeof RadioNodeList !== 'undefined' && el instanceof RadioNodeList) return el.value
       return (el.value || '').trim()
     }
 
@@ -149,15 +223,15 @@
       var v = value(n)
       switch (n) {
         case 'category':
-          return v ? '' : MESSAGES.category
+          return v ? '' : M.category
         case 'name':
-          return !v ? MESSAGES.nameMissing : v.length < 2 ? MESSAGES.nameShort : ''
+          return !v ? M.nameMissing : v.length < 2 ? M.nameShort : ''
         case 'email':
-          return !v ? MESSAGES.emailMissing : EMAIL_RE.test(v) ? '' : MESSAGES.emailInvalid
+          return !v ? M.emailMissing : EMAIL_RE.test(v) ? '' : M.emailInvalid
         case 'message':
-          return !v ? MESSAGES.messageMissing : v.length < 20 ? MESSAGES.messageShort : ''
+          return !v ? M.messageMissing : v.length < 20 ? M.messageShort : ''
         case 'consent':
-          return consent && consent.checked ? '' : MESSAGES.consent
+          return consent && consent.checked ? '' : M.consent
       }
       return ''
     }
@@ -176,6 +250,10 @@
       })
     }
 
+    function correctText(n) {
+      return n === 1 ? M.correctOne : String(M.correctMany).replace('{n}', String(n))
+    }
+
     function showStatus(title, body) {
       if (!status) return
       statusTitle.textContent = title
@@ -185,14 +263,25 @@
     }
 
     function setBusy(busy) {
+      inFlight = busy
       submit.disabled = busy
-      submit.setAttribute('aria-disabled', busy ? 'true' : 'false')
-      var label = submit.querySelector('.button-label')
-      if (label) label.textContent = busy ? 'Sending…' : 'Submit inquiry'
+      submit.classList.toggle('is-busy', busy)
+      submit.setAttribute('aria-busy', busy ? 'true' : 'false')
+      var l = submit.querySelector('.button-label')
+      if (l) l.textContent = busy ? M.sending : M.submit
+    }
+
+    function resetTurnstile() {
+      if (window.turnstile && typeof window.turnstile.reset === 'function') {
+        try {
+          window.turnstile.reset()
+        } catch (e) {}
+      }
     }
 
     form.addEventListener('submit', function (e) {
       e.preventDefault()
+      if (inFlight) return // duplicate-click protection
       var fields = ['category', 'name', 'email', 'message', 'consent']
       var errors = fields
         .map(function (n) {
@@ -203,10 +292,7 @@
         .filter(Boolean)
 
       if (errors.length) {
-        showStatus(
-          'Please correct ' + errors.length + (errors.length === 1 ? ' field' : ' fields') + ' below.',
-          'Each issue is described next to the relevant field.'
-        )
+        showStatus(correctText(errors.length), M.fieldsHint)
         return
       }
 
@@ -215,6 +301,13 @@
         data[k] = typeof v === 'string' ? v : ''
       })
       data.consent = consent && consent.checked ? 'yes' : ''
+      data.lang = lang
+
+      var tsWidget = form.querySelector('.cf-turnstile')
+      if (tsWidget && !data['cf-turnstile-response']) {
+        showStatus(M.couldNotSend, M.turnstile)
+        return
+      }
 
       setBusy(true)
       if (status) status.hidden = true
@@ -229,7 +322,7 @@
           return res
             .json()
             .catch(function () {
-              return { ok: false, message: 'Unexpected response from the server.' }
+              return { ok: false, message: M.couldNotSend }
             })
             .then(function (json) {
               return { status: res.status, json: json }
@@ -237,7 +330,7 @@
         })
         .then(function (r) {
           if (r.json && r.json.ok) {
-            renderSuccess(r.json.reference)
+            renderSuccess(r.json.reference, !!r.json.duplicate)
             return
           }
           var errs = (r.json && r.json.errors) || {}
@@ -245,58 +338,45 @@
           keys.forEach(function (k) {
             showError(k, errs[k])
           })
-          if (keys.length) {
-            showStatus(
-              'Please correct ' + keys.length + (keys.length === 1 ? ' field' : ' fields') + ' below.',
-              'Each issue is described next to the relevant field.'
-            )
-          } else {
-            showStatus('Your inquiry could not be sent.', (r.json && r.json.message) || 'Please try again later.')
-          }
-          if (window.turnstile && typeof window.turnstile.reset === 'function') window.turnstile.reset()
+          if (keys.length) showStatus(correctText(keys.length), M.fieldsHint)
+          else showStatus(M.couldNotSend, (r.json && r.json.message) || M.couldNotSend)
+          resetTurnstile()
+          setBusy(false)
         })
         .catch(function () {
-          showStatus(
-            'Your inquiry could not be sent.',
-            'We could not reach the server. Please check your connection and try again. Your message has not been lost — it is still in the form.'
-          )
-        })
-        .then(function () {
+          showStatus(M.couldNotSend, M.network)
           setBusy(false)
         })
     })
 
-    function renderSuccess(reference) {
-      var box = document.createElement('div')
-      box.className = 'form-status form-status-success'
+    function el(tag, cls, text) {
+      var n = document.createElement(tag)
+      if (cls) n.className = cls
+      if (text) n.textContent = text
+      return n
+    }
+
+    function renderSuccess(reference, duplicate) {
+      var box = el('div', 'form-status form-status-success')
       box.setAttribute('role', 'status')
       box.setAttribute('tabindex', '-1')
       box.id = 'form-status'
-
-      var h = document.createElement('h2')
-      h.className = 'form-status-title'
-      h.textContent = 'Thank you — your inquiry has been received.'
-      var p = document.createElement('p')
-      p.appendChild(document.createTextNode('Your reference number is '))
-      var ref = document.createElement('strong')
-      ref.className = 'reference'
-      ref.textContent = reference
-      p.appendChild(ref)
-      p.appendChild(
-        document.createTextNode(
-          '. Please keep it for your records. Our team reviews every inquiry; if your inquiry is relevant, we will reply using the email address you provided.'
-        )
-      )
-      var a = document.createElement('a')
-      a.className = 'button button-ghost'
-      a.href = '/'
-      a.textContent = 'Return to the homepage'
-      box.appendChild(h)
+      var icon = el('span', 'form-status-icon', '✓')
+      icon.setAttribute('aria-hidden', 'true')
+      box.appendChild(icon)
+      box.appendChild(el('h2', 'form-status-title', M.successTitle))
+      var p = el('p')
+      p.appendChild(document.createTextNode(M.successPre))
+      p.appendChild(el('strong', 'reference', reference))
+      p.appendChild(document.createTextNode(M.successPost))
       box.appendChild(p)
+      if (duplicate) box.appendChild(el('p', 'fine-print', M.duplicate))
+      var a = el('a', 'button button-ghost', M.returnHome)
+      a.href = M.homeHref || '/'
       box.appendChild(a)
       form.replaceWith(box)
       box.focus()
-      box.scrollIntoView({ block: 'start' })
+      box.scrollIntoView({ block: 'start', behavior: reduceMotion ? 'auto' : 'smooth' })
     }
   }
 })()
