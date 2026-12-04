@@ -1,0 +1,24 @@
+{
+  "name": "elstwick-group",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build",
+    "dev:sandbox": "wrangler pages dev dist --ip 0.0.0.0 --port 3000",
+    "deploy": "npm run build && wrangler pages deploy dist --project-name elstwick --branch main",
+    "typecheck": "tsc --noEmit",
+    "inquiries:list": "wrangler kv key list --namespace-id dd11af120f7c451488e9069878cd338b --prefix inquiry: --remote"
+  },
+  "dependencies": {
+    "hono": "^4.13.23"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261202.1",
+    "@fontsource-variable/dm-sans": "^5.3.0",
+    "@fontsource-variable/manrope": "^5.3.0",
+    "@hono/vite-cloudflare-pages": "^0.4.3",
+    "typescript": "^7.0.2",
+    "vite": "^6.4.6",
+    "wrangler": "^4.171.0"
+  }
+}

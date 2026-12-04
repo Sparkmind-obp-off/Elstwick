@@ -1,0 +1,20 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "elstwick",
+  "compatibility_date": "2024-09-23",
+  "compatibility_flags": ["nodejs_compat"],
+  "pages_build_output_dir": "./dist",
+
+  // Inquiry storage (Cloudflare KV, free tier).
+  // Records expire automatically after RETENTION_DAYS (see src/content/site.ts).
+  // D1 was evaluated but the account's free-plan D1 database quota is full.
+  "kv_namespaces": [
+    {
+      "binding": "INQUIRIES",
+      "id": "dd11af120f7c451488e9069878cd338b"
+    }
+  ]
+
+  // Optional secrets (set with `wrangler pages secret put`, never commit):
+  //   TURNSTILE_SITE_KEY, TURNSTILE_SECRET_KEY, IP_HASH_SALT
+}
